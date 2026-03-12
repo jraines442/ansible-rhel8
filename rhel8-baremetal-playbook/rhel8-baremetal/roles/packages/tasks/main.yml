@@ -1,0 +1,46 @@
+---
+# =============================================================================
+# roles/packages/tasks/main.yml
+# =============================================================================
+
+- name: "[packages] Enable required RHEL 8 repositories"
+  community.general.rhsm_repository:
+    name:
+      - rhel-8-for-x86_64-baseos-rpms
+      - rhel-8-for-x86_64-appstream-rpms
+    state: enabled
+  ignore_errors: true   # May already be enabled via subscription-manager
+
+- name: "[packages] Install all required packages"
+  ansible.builtin.dnf:
+    name: "{{ rhel8_packages }}"
+    state: present
+  register: pkg_result
+
+- name: "[packages] Show install results"
+  ansible.builtin.debug:
+    msg: "Installed {{ pkg_result.results | default([]) | length }} packages"
+  when: pkg_result.changed
+
+- name: "[packages] Enable and start oddjobd (auto home dir creation)"
+  ansible.builtin.systemd:
+    name: oddjobd
+    state: started
+    enabled: true
+
+- name: "[packages] Enable and start auditd"
+  ansible.builtin.systemd:
+    name: auditd
+    state: started
+    enabled: true
+
+- name: "[packages] Enable and start chronyd"
+  ansible.builtin.systemd:
+    name: chronyd
+    state: started
+    enabled: true
+
+- name: "[packages] Set tuned profile to throughput-performance"
+  ansible.builtin.command:
+    cmd: tuned-adm profile throughput-performance
+  changed_when: true

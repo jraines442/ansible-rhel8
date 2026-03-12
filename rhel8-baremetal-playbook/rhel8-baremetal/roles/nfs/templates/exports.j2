@@ -1,0 +1,12 @@
+# /etc/exports
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Generated: {{ ansible_date_time.iso8601 }}
+# Host: {{ inventory_hostname }}
+#
+# Format: <path> <client>(<options>) [<client>(<options>) ...]
+
+{% for export in nfs_exports %}
+# --- Export: {{ export.path }} ---
+{{ export.path }}{% for client in export.clients %} {{ client.host }}({{ client.options }}){% endfor %}
+
+{% endfor %}

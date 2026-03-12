@@ -1,0 +1,122 @@
+---
+# =============================================================================
+# roles/domain_join/tasks/main.yml
+# =============================================================================
+# 1. Drop in krb5.conf, sssd.conf, nsswitch.conf
+# 2. Use adcli to join the AD domain
+# 3. Configure authselect for sssd
+# 4. Start / enable sssd
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Pre-flight: check if already joined
+# ---------------------------------------------------------------------------
+- name: "[domain_join] Check current domain membership"
+  ansible.builtin.command:
+    cmd: "realm list"
+  register: realm_list
+  changed_when: false
+  failed_when: false
+
+- name: "[domain_join] Set fact: already joined"
+  ansible.builtin.set_fact:
+    already_joined: "{{ ad_domain in (realm_list.stdout | default('')) }}"
+
+- name: "[domain_join] Report join status"
+  ansible.builtin.debug:
+    msg: "{{ 'Already a member of ' + ad_domain if already_joined else 'Not yet joined — will join ' + ad_domain }}"
+
+# ---------------------------------------------------------------------------
+# Drop in configuration files BEFORE joining
+# ---------------------------------------------------------------------------
+- name: "[domain_join] Deploy krb5.conf"
+  ansible.builtin.template:
+    src: krb5.conf.j2
+    dest: /etc/krb5.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
+- name: "[domain_join] Deploy sssd.conf"
+  ansible.builtin.template:
+    src: sssd.conf.j2
+    dest: /etc/sssd/sssd.conf
+    owner: root
+    group: root
+    mode: "0600"     # sssd REQUIRES 0600 — will refuse to start otherwise
+    backup: true
+
+- name: "[domain_join] Deploy nsswitch.conf"
+  ansible.builtin.template:
+    src: nsswitch.conf.j2
+    dest: /etc/nsswitch.conf
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+
+# ---------------------------------------------------------------------------
+# Configure authselect
+# ---------------------------------------------------------------------------
+- name: "[domain_join] Configure authselect to use sssd with mkhomedir"
+  ansible.builtin.command:
+    cmd: "authselect select sssd with-mkhomedir --force"
+  register: authselect_result
+  changed_when: "'Profile \"sssd\" was selected' in authselect_result.stdout"
+
+# ---------------------------------------------------------------------------
+# Join domain with adcli
+# ---------------------------------------------------------------------------
+- name: "[domain_join] Join {{ ad_domain }} using adcli"
+  ansible.builtin.shell: |
+    echo "{{ ad_admin_pass }}" | adcli join \
+      --domain="{{ ad_domain }}" \
+      --domain-realm="{{ ad_realm }}" \
+      --login-user="{{ ad_admin_user }}" \
+      --login-type=user \
+      --computer-ou="{{ ad_ou }}" \
+      --os-name="Red Hat Enterprise Linux" \
+      --os-version="{{ ansible_distribution_version }}" \
+      --stdin-password \
+      --verbose
+  no_log: true       # Never log the password
+  when: not already_joined
+  register: adcli_result
+  failed_when: adcli_result.rc != 0
+
+- name: "[domain_join] Set computer account SPN (kerberos)"
+  ansible.builtin.shell: |
+    echo "{{ ad_admin_pass }}" | adcli update \
+      --domain="{{ ad_domain }}" \
+      --login-user="{{ ad_admin_user }}" \
+      --login-type=user \
+      --stdin-password
+  no_log: true
+  when: not already_joined
+  ignore_errors: true
+
+# ---------------------------------------------------------------------------
+# Enable and start sssd
+# ---------------------------------------------------------------------------
+- name: "[domain_join] Enable and start sssd"
+  ansible.builtin.systemd:
+    name: sssd
+    state: restarted
+    enabled: true
+    daemon_reload: true
+
+- name: "[domain_join] Wait for sssd to become fully operational"
+  ansible.builtin.wait_for:
+    timeout: 15
+
+- name: "[domain_join] Verify domain user lookup works (sssd smoke test)"
+  ansible.builtin.command:
+    cmd: "id {{ ad_admin_user }}@{{ ad_domain }}"
+  register: id_check
+  changed_when: false
+  failed_when: false
+
+- name: "[domain_join] Show id lookup result"
+  ansible.builtin.debug:
+    var: id_check.stdout

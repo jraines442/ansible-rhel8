@@ -1,0 +1,83 @@
+---
+# =============================================================================
+# roles/nfs/tasks/main.yml
+# =============================================================================
+# Creates 3 NFS export directories, writes /etc/exports, and starts nfs-server.
+# =============================================================================
+
+- name: "[nfs] Enable and start rpcbind"
+  ansible.builtin.systemd:
+    name: rpcbind
+    state: started
+    enabled: true
+
+- name: "[nfs] Enable and start nfs-server"
+  ansible.builtin.systemd:
+    name: nfs-server
+    state: started
+    enabled: true
+
+# ---------------------------------------------------------------------------
+# Create NFS export base directory
+# ---------------------------------------------------------------------------
+- name: "[nfs] Create /data/nfs base directory"
+  ansible.builtin.file:
+    path: "{{ data_mount_point }}/nfs"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# ---------------------------------------------------------------------------
+# Create each export directory
+# ---------------------------------------------------------------------------
+- name: "[nfs] Create NFS export directories"
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop: "{{ nfs_exports }}"
+
+# ---------------------------------------------------------------------------
+# Build /etc/exports
+# ---------------------------------------------------------------------------
+- name: "[nfs] Template /etc/exports"
+  ansible.builtin.template:
+    src: exports.j2
+    dest: "{{ nfs_export_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+    validate: "exportfs -o fsid=0 %s"
+  notify:
+    - reload nfs exports
+
+# ---------------------------------------------------------------------------
+# Open firewall for NFS
+# ---------------------------------------------------------------------------
+- name: "[nfs] Allow NFS services through firewalld"
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop:
+    - nfs
+    - rpc-bind
+    - mountd
+
+# ---------------------------------------------------------------------------
+# Verify exports
+# ---------------------------------------------------------------------------
+- name: "[nfs] Verify NFS exports are active"
+  ansible.builtin.command:
+    cmd: "exportfs -v"
+  register: exportfs_out
+  changed_when: false
+
+- name: "[nfs] Show active exports"
+  ansible.builtin.debug:
+    var: exportfs_out.stdout_lines

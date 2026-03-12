@@ -1,0 +1,74 @@
+# /etc/sssd/sssd.conf
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Template: roles/domain_join/templates/sssd.conf.j2
+# NOTE: This file MUST be mode 0600 and owned by root:root
+
+[sssd]
+domains = {{ ad_domain }}
+config_file_version = 2
+services = nss, pam, ssh
+# Enable sudo service if sudoers in AD
+# services = nss, pam, ssh, sudo
+
+[domain/{{ ad_domain }}]
+# --- Providers ---
+id_provider = {{ sssd_id_provider }}
+auth_provider = {{ sssd_auth_provider }}
+access_provider = {{ sssd_access_provider }}
+chpass_provider = ad
+
+# --- AD / Kerberos settings ---
+ad_domain = {{ ad_domain }}
+ad_server = {{ krb5_kdc_primary }}, {{ krb5_kdc_secondary }}
+krb5_realm = {{ ad_realm }}
+krb5_store_password_if_offline = true
+
+# --- LDAP ID mapping (no UID in AD required) ---
+ldap_id_mapping = {{ sssd_ldap_id_mapping }}
+ldap_schema = ad
+ldap_referrals = false
+ldap_use_tokengroups = true
+
+# --- User/Group naming ---
+use_fully_qualified_names = false    # Allow 'username' instead of 'username@domain'
+fallback_homedir = {{ sssd_fallback_homedir }}
+default_shell = {{ sssd_default_shell }}
+override_homedir = /home/%u
+
+# --- GPO Access Control ---
+ad_gpo_access_control = {{ sssd_ad_gpo_access_control }}
+ad_gpo_ignore_unreadable = true
+
+# --- Performance / caching ---
+cache_credentials = {{ sssd_cache_credentials }}
+enumerate = {{ sssd_enumerate }}
+lookup_family_order = ipv4_only
+
+# --- Account access (restrict to specific groups) ---
+{% if sssd_simple_allow_groups | length > 0 %}
+access_provider = simple
+simple_allow_groups = {{ sssd_simple_allow_groups | join(', ') }}
+{% endif %}
+
+# --- SSH public key integration ---
+ldap_user_extra_attrs = altSecurityIdentities:altSecurityIdentities
+ldap_user_ssh_public_key = altSecurityIdentities
+ldap_use_tokengroups = true
+
+# --- Logging (set to 3 for debug, 0 for production) ---
+debug_level = 0
+
+[nss]
+homedir_substring = /home
+memcache_timeout = 300
+filter_users = root
+filter_groups = root
+
+[pam]
+offline_credentials_expiration = 7
+offline_failed_logon_attempts = 3
+offline_lockout_time = 5
+
+[ssh]
+ssh_use_certificate_keys = true
+ssh_use_certificate_matching_rules = adssh

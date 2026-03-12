@@ -1,0 +1,83 @@
+---
+# =============================================================================
+# roles/storage/tasks/main.yml
+# =============================================================================
+# Creates a GPT partition table on data_disk using gdisk,
+# formats with XFS, and persistently mounts at data_mount_point.
+# =============================================================================
+
+- name: "[storage] Check if {{ data_disk }} already has a partition table"
+  ansible.builtin.command:
+    cmd: "blkid {{ data_disk }}1"
+  register: blkid_check
+  failed_when: false
+  changed_when: false
+
+- name: "[storage] Check if /data is already mounted"
+  ansible.builtin.command:
+    cmd: "mountpoint -q {{ data_mount_point }}"
+  register: mountpoint_check
+  failed_when: false
+  changed_when: false
+
+# --- GPT Partition creation via gdisk ---
+- name: "[storage] Create GPT partition table and single partition on {{ data_disk }}"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    # n = new partition, 1 = part num, defaults for start/end (full disk), 8300 = Linux filesystem
+    # w = write, Y = confirm
+    printf 'o\nY\nn\n1\n\n\n8300\nw\nY\n' | gdisk {{ data_disk }}
+  when:
+    - blkid_check.rc != 0
+    - mountpoint_check.rc != 0
+  register: gdisk_result
+
+- name: "[storage] Inform kernel of new partition table"
+  ansible.builtin.command:
+    cmd: "partprobe {{ data_disk }}"
+  when: gdisk_result is changed
+
+- name: "[storage] Wait for partition device node {{ data_disk }}1 to appear"
+  ansible.builtin.wait_for:
+    path: "{{ data_disk }}1"
+    timeout: 30
+  when: gdisk_result is changed
+
+- name: "[storage] Format {{ data_disk }}1 as {{ data_fs_type }}"
+  community.general.filesystem:
+    fstype: "{{ data_fs_type }}"
+    dev: "{{ data_disk }}1"
+    opts: "-L DATA"
+  when: blkid_check.rc != 0
+
+- name: "[storage] Get UUID of {{ data_disk }}1"
+  ansible.builtin.command:
+    cmd: "blkid -s UUID -o value {{ data_disk }}1"
+  register: data_uuid
+  changed_when: false
+
+- name: "[storage] Create mount point {{ data_mount_point }}"
+  ansible.builtin.file:
+    path: "{{ data_mount_point }}"
+    state: directory
+    mode: "0755"
+    owner: root
+    group: root
+
+- name: "[storage] Mount {{ data_disk }}1 at {{ data_mount_point }} and add to /etc/fstab"
+  ansible.posix.mount:
+    path: "{{ data_mount_point }}"
+    src: "UUID={{ data_uuid.stdout | trim }}"
+    fstype: "{{ data_fs_type }}"
+    opts: "{{ data_mount_opts }}"
+    state: mounted
+
+- name: "[storage] Verify /data is mounted and report size"
+  ansible.builtin.command:
+    cmd: "df -h {{ data_mount_point }}"
+  register: df_output
+  changed_when: false
+
+- name: "[storage] Show disk usage"
+  ansible.builtin.debug:
+    var: df_output.stdout_lines

@@ -1,0 +1,230 @@
+---
+# =============================================================================
+# vars/main.yml  –  All deployment variables
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Active Directory / Domain
+# -----------------------------------------------------------------------------
+ad_domain: "corp.example.com"
+ad_realm: "CORP.EXAMPLE.COM"
+ad_ou: "OU=Linux Servers,OU=Servers,DC=corp,DC=example,DC=com"
+ad_admin_user: "svc-linuxjoin"          # Vault-encrypted in production
+ad_admin_pass: "{{ vault_ad_password }}" # ansible-vault encrypted var
+
+# Kerberos KDCs — update to match your environment
+krb5_kdc_primary: "dc01.corp.example.com"
+krb5_kdc_secondary: "dc02.corp.example.com"
+krb5_admin_server: "dc01.corp.example.com"
+
+# -----------------------------------------------------------------------------
+# SSSD
+# -----------------------------------------------------------------------------
+sssd_cache_credentials: "true"
+sssd_enumerate: "false"
+sssd_id_provider: "ad"
+sssd_auth_provider: "ad"
+sssd_access_provider: "ad"
+sssd_ldap_id_mapping: "true"
+sssd_default_shell: "/bin/bash"
+sssd_fallback_homedir: "/home/%u@%d"
+sssd_ad_gpo_access_control: "permissive"   # Change to 'enforcing' post-testing
+
+# AD groups allowed SSH login (empty = all domain users)
+sssd_simple_allow_groups:
+  - "linux-admins"
+  - "linux-users"
+
+# -----------------------------------------------------------------------------
+# Storage / Disk
+# -----------------------------------------------------------------------------
+data_disk: "/dev/sda"          # Disk to partition with gdisk
+data_part_num: 1               # Partition number (creates sda1)
+data_fs_type: "xfs"
+data_mount_point: "/data"
+data_mount_opts: "defaults,noatime,nodiratime"
+data_part_start: "1MiB"       # GPT-aligned start
+data_part_end: "100%"          # Use entire disk
+
+# -----------------------------------------------------------------------------
+# NFS Exports
+# -----------------------------------------------------------------------------
+nfs_exports:
+  - path: "{{ data_mount_point }}/nfs/shared"
+    clients:
+      - host: "10.0.10.0/24"
+        options: "rw,sync,no_root_squash,no_subtree_check"
+      - host: "10.0.20.0/24"
+        options: "ro,sync,no_subtree_check"
+  - path: "{{ data_mount_point }}/nfs/backups"
+    clients:
+      - host: "10.0.10.100"
+        options: "rw,sync,no_root_squash,no_subtree_check"
+  - path: "{{ data_mount_point }}/nfs/software"
+    clients:
+      - host: "10.0.0.0/16"
+        options: "ro,sync,no_subtree_check"
+
+nfs_export_file: "/etc/exports"
+
+# -----------------------------------------------------------------------------
+# /data/jtb Subdirectories
+# -----------------------------------------------------------------------------
+jtb_base_dir: "{{ data_mount_point }}/jtb"
+jtb_subdirs:
+  - name: "archives"
+    mode: "0755"
+    owner: "root"
+    group: "root"
+  - name: "audit-logs"
+    mode: "0750"
+    owner: "root"
+    group: "linux-admins"
+  - name: "backups"
+    mode: "0750"
+    owner: "root"
+    group: "linux-admins"
+  - name: "builds"
+    mode: "0775"
+    owner: "jenkins"
+    group: "linux-users"
+  - name: "cache"
+    mode: "0777"
+    owner: "root"
+    group: "root"
+  - name: "config-snapshots"
+    mode: "0750"
+    owner: "root"
+    group: "linux-admins"
+  - name: "certs"
+    mode: "0700"
+    owner: "root"
+    group: "root"
+  - name: "deployments"
+    mode: "0755"
+    owner: "root"
+    group: "linux-users"
+  - name: "exports"
+    mode: "0755"
+    owner: "root"
+    group: "root"
+  - name: "fleet-data"
+    mode: "0770"
+    owner: "root"
+    group: "linux-admins"
+  - name: "incoming"
+    mode: "1777"
+    owner: "root"
+    group: "root"
+  - name: "jobs"
+    mode: "0775"
+    owner: "root"
+    group: "linux-users"
+  - name: "keys"
+    mode: "0700"
+    owner: "root"
+    group: "root"
+  - name: "manifests"
+    mode: "0755"
+    owner: "root"
+    group: "linux-users"
+  - name: "metrics"
+    mode: "0755"
+    owner: "root"
+    group: "linux-users"
+  - name: "patches"
+    mode: "0755"
+    owner: "root"
+    group: "linux-admins"
+  - name: "reports"
+    mode: "0755"
+    owner: "root"
+    group: "linux-users"
+  - name: "scripts"
+    mode: "0755"
+    owner: "root"
+    group: "linux-admins"
+  - name: "staging"
+    mode: "0775"
+    owner: "root"
+    group: "linux-users"
+  - name: "tmp"
+    mode: "1777"
+    owner: "root"
+    group: "root"
+
+# -----------------------------------------------------------------------------
+# Network Routes — eno12399
+# -----------------------------------------------------------------------------
+eno12399_routes:
+  - dest: "172.16.10.0/24"
+    gateway: "10.0.0.1"
+    metric: 100
+  - dest: "172.16.20.0/24"
+    gateway: "10.0.0.1"
+    metric: 110
+  - dest: "192.168.100.0/24"
+    gateway: "10.0.0.254"
+    metric: 200
+
+# Network Routes — eno1409
+eno1409_routes:
+  - dest: "172.31.0.0/16"
+    gateway: "10.1.0.1"
+    metric: 100
+  - dest: "10.200.0.0/14"
+    gateway: "10.1.0.1"
+    metric: 110
+  - dest: "192.168.200.0/24"
+    gateway: "10.1.0.254"
+    metric: 200
+
+# -----------------------------------------------------------------------------
+# Required Packages
+# -----------------------------------------------------------------------------
+rhel8_packages:
+  # Domain / Identity
+  - adcli
+  - sssd
+  - sssd-ad
+  - sssd-tools
+  - sssd-krb5
+  - sssd-ldap
+  - krb5-workstation
+  - oddjob
+  - oddjob-mkhomedir
+  - samba-common-tools
+  # NFS
+  - nfs-utils
+  - nfs4-acl-tools
+  - rpcbind
+  # Storage
+  - gdisk
+  - parted
+  - lvm2
+  - xfsprogs
+  # Networking
+  - NetworkManager
+  - NetworkManager-tui
+  - bind-utils
+  - net-tools
+  - traceroute
+  # System utilities
+  - policycoreutils-python-utils
+  - setools-console
+  - audit
+  - rsyslog
+  - chrony
+  - authselect
+  - openssl
+  - ca-certificates
+  # Monitoring / Management
+  - tuned
+  - sos
+  - lsof
+  - strace
+  - tcpdump
+  - wget
+  - curl
+  - vim-enhanced
+  - bash-completion

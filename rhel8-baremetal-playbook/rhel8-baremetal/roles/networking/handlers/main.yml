@@ -1,0 +1,10 @@
+---
+- name: reload eno12399
+  ansible.builtin.command:
+    cmd: "nmcli connection up eno12399"
+  changed_when: true
+
+- name: reload eno1409
+  ansible.builtin.command:
+    cmd: "nmcli connection up eno1409"
+  changed_when: true

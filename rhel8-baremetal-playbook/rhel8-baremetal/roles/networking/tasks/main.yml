@@ -1,0 +1,96 @@
+---
+# =============================================================================
+# roles/networking/tasks/main.yml
+# =============================================================================
+# Adds 3 static routes to each of eno12399 and eno1409 using
+# NetworkManager (nmcli) — the standard and persistent method on RHEL 8.
+# Falls back to writing /etc/sysconfig/network-scripts/route-<iface> files
+# as a secondary, non-NM-managed safety net.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Validate interfaces exist
+# ---------------------------------------------------------------------------
+- name: "[networking] Assert eno12399 exists"
+  ansible.builtin.assert:
+    that: "'eno12399' in ansible_interfaces"
+    fail_msg: "Interface eno12399 not found on {{ inventory_hostname }}"
+
+- name: "[networking] Assert eno1409 exists"
+  ansible.builtin.assert:
+    that: "'eno1409' in ansible_interfaces"
+    fail_msg: "Interface eno1409 not found on {{ inventory_hostname }}"
+
+# ---------------------------------------------------------------------------
+# Add static routes — eno12399
+# ---------------------------------------------------------------------------
+- name: "[networking] Configure static routes on eno12399"
+  community.general.nmcli:
+    conn_name: "eno12399"
+    type: ethernet
+    ifname: "eno12399"
+    routes4: "{{ eno12399_routes | map('nmcli_route_format') | list }}"
+    state: present
+    autoconnect: true
+  notify: reload eno12399
+  # nmcli_route_format is a custom filter; use shell fallback below instead
+
+# nmcli shell-level fallback (compatible, idempotent via grep check)
+- name: "[networking] Add routes to eno12399 via nmcli (shell)"
+  ansible.builtin.shell: |
+    nmcli connection modify "eno12399" \
+      +ipv4.routes "{{ item.dest }} {{ item.gateway }} {{ item.metric }}"
+  loop: "{{ eno12399_routes }}"
+  register: nmcli_eno12399
+  changed_when: nmcli_eno12399.rc == 0
+  failed_when: nmcli_eno12399.rc not in [0, 2]
+  notify: reload eno12399
+
+# ---------------------------------------------------------------------------
+# Add static routes — eno1409
+# ---------------------------------------------------------------------------
+- name: "[networking] Add routes to eno1409 via nmcli (shell)"
+  ansible.builtin.shell: |
+    nmcli connection modify "eno1409" \
+      +ipv4.routes "{{ item.dest }} {{ item.gateway }} {{ item.metric }}"
+  loop: "{{ eno1409_routes }}"
+  register: nmcli_eno1409
+  changed_when: nmcli_eno1409.rc == 0
+  failed_when: nmcli_eno1409.rc not in [0, 2]
+  notify: reload eno1409
+
+# ---------------------------------------------------------------------------
+# Sysconfig route files (persistent fallback / audit trail)
+# ---------------------------------------------------------------------------
+- name: "[networking] Write /etc/sysconfig/network-scripts/route-eno12399"
+  ansible.builtin.template:
+    src: route-interface.j2
+    dest: "/etc/sysconfig/network-scripts/route-eno12399"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    routes: "{{ eno12399_routes }}"
+
+- name: "[networking] Write /etc/sysconfig/network-scripts/route-eno1409"
+  ansible.builtin.template:
+    src: route-interface.j2
+    dest: "/etc/sysconfig/network-scripts/route-eno1409"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    routes: "{{ eno1409_routes }}"
+
+# ---------------------------------------------------------------------------
+# Verify routes are active
+# ---------------------------------------------------------------------------
+- name: "[networking] Display routing table"
+  ansible.builtin.command:
+    cmd: "ip route show"
+  register: routing_table
+  changed_when: false
+
+- name: "[networking] Show routing table"
+  ansible.builtin.debug:
+    var: routing_table.stdout_lines

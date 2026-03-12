@@ -1,0 +1,42 @@
+# /etc/krb5.conf
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Template: roles/domain_join/templates/krb5.conf.j2
+
+[logging]
+    default = FILE:/var/log/krb5libs.log
+    kdc = FILE:/var/log/krb5kdc.log
+    admin_server = FILE:/var/log/kadmind.log
+
+[libdefaults]
+    default_realm = {{ ad_realm }}
+    dns_lookup_realm = true
+    dns_lookup_kdc = true
+    ticket_lifetime = 24h
+    renew_lifetime = 7d
+    forwardable = true
+    rdns = false
+    pkinit_anchors = FILE:/etc/pki/tls/certs/ca-bundle.crt
+    spake_preauth_groups = edwards25519
+    default_ccache_name = KEYRING:persistent:%{uid}
+    udp_preference_limit = 0
+
+[realms]
+    {{ ad_realm }} = {
+        kdc = {{ krb5_kdc_primary }}
+        kdc = {{ krb5_kdc_secondary }}
+        admin_server = {{ krb5_admin_server }}
+        default_domain = {{ ad_domain }}
+    }
+
+[domain_realm]
+    .{{ ad_domain }} = {{ ad_realm }}
+    {{ ad_domain }} = {{ ad_realm }}
+
+[appdefaults]
+    pam = {
+        debug = false
+        ticket_lifetime = 36000
+        renew_lifetime = 36000
+        forwardable = true
+        krb4_convert = false
+    }

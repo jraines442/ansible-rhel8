@@ -1,0 +1,24 @@
+# /etc/nsswitch.conf
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Template: roles/domain_join/templates/nsswitch.conf.j2
+#
+# Name Service Switch configuration.
+# Lookup order: local files first, then sssd (AD), then DNS for hosts.
+
+passwd:     files sss systemd
+shadow:     files sss
+group:      files sss systemd
+gshadow:    files
+
+hosts:      files dns myhostname
+networks:   files dns
+
+protocols:  files
+services:   files sss
+ethers:     files
+rpc:        files
+
+netgroup:   sss files
+automount:  sss files
+
+sudoers:    files sss

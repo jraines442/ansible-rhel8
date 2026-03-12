@@ -1,0 +1,71 @@
+---
+# =============================================================================
+# RHEL 8 Baremetal Deployment Playbook
+# =============================================================================
+# Description : Full baremetal provisioning for RHEL 8 hosts including:
+#               - Package installation
+#               - Active Directory domain join (adcli)
+#               - SSSD / Kerberos / nsswitch configuration
+#               - NFS exports
+#               - /data disk provisioning (gdisk → sda1)
+#               - /data/jtb subdirectory layout
+#               - Static routes on eno12399 and eno1409
+# =============================================================================
+
+- name: RHEL 8 Baremetal Full Provisioning
+  hosts: baremetal
+  become: true
+  gather_facts: true
+
+  vars_files:
+    - vars/main.yml
+
+  pre_tasks:
+    - name: Verify target OS is RHEL 8
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "RedHat"
+          - ansible_distribution_major_version == "8"
+        fail_msg: "This playbook requires RHEL 8. Found: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+        success_msg: "OS check passed: {{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+    - name: Ensure dnf cache is fresh
+      ansible.builtin.dnf:
+        update_cache: true
+
+  roles:
+    - role: packages
+      tags: [packages]
+    - role: storage
+      tags: [storage]
+    - role: networking
+      tags: [networking]
+    - role: domain_join
+      tags: [domain, sssd]
+    - role: nfs
+      tags: [nfs]
+    - role: directories
+      tags: [directories]
+
+  post_tasks:
+    - name: Verify all services are running
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - sssd
+        - nfs-server
+        - rpcbind
+
+    - name: Print deployment summary
+      ansible.builtin.debug:
+        msg:
+          - "============================================"
+          - " RHEL 8 Baremetal Deployment Complete"
+          - "============================================"
+          - " Host        : {{ inventory_hostname }}"
+          - " Domain      : {{ ad_domain }}"
+          - " NFS Exports : {{ nfs_exports | map(attribute='path') | list }}"
+          - " Data Mount  : /data ({{ data_disk }}1)"
+          - "============================================"

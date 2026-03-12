@@ -1,0 +1,46 @@
+---
+# =============================================================================
+# roles/directories/tasks/main.yml
+# =============================================================================
+# Creates /data/jtb and all 20 subdirectories with appropriate permissions.
+# =============================================================================
+
+- name: "[directories] Create /data/jtb base directory"
+  ansible.builtin.file:
+    path: "{{ jtb_base_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "[directories] Create /data/jtb subdirectories"
+  ansible.builtin.file:
+    path: "{{ jtb_base_dir }}/{{ item.name }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+    setype: "{{ item.setype | default('_default') }}"
+  loop: "{{ jtb_subdirs }}"
+  register: dir_result
+
+- name: "[directories] Set SELinux context on /data tree"
+  ansible.builtin.command:
+    cmd: "restorecon -Rv {{ data_mount_point }}"
+  changed_when: true
+  when: ansible_selinux.status == "enabled"
+
+- name: "[directories] Report created directories"
+  ansible.builtin.debug:
+    msg: "Created {{ dir_result.results | selectattr('changed') | list | length }} directories under {{ jtb_base_dir }}"
+
+- name: "[directories] List all directories under /data/jtb"
+  ansible.builtin.find:
+    paths: "{{ jtb_base_dir }}"
+    file_type: directory
+    recurse: false
+  register: dir_list
+
+- name: "[directories] Show directory listing"
+  ansible.builtin.debug:
+    msg: "{{ dir_list.files | map(attribute='path') | sort | list }}"

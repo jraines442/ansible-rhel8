@@ -1,0 +1,8 @@
+# Managed by Ansible — DO NOT EDIT MANUALLY
+# Generated: {{ ansible_date_time.iso8601 }}
+{% for route in routes %}
+ADDRESS{{ loop.index0 }}={{ route.dest | regex_replace('/.*', '') }}
+NETMASK{{ loop.index0 }}={{ route.dest | ansible.utils.ipaddr('prefix') | ansible.utils.ipaddr('netmask') }}
+GATEWAY{{ loop.index0 }}={{ route.gateway }}
+METRIC{{ loop.index0 }}={{ route.metric }}
+{% endfor %}
